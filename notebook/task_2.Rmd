@@ -1,0 +1,127 @@
+---
+title: "Task 2"
+author: "Phan Hoang Quoc Khanh"
+date: "2025-08-06"
+output: html_document
+---
+
+
+# TASK 2
+
+## 1. Data preparation
+
+### 1.1 Essential libraries
+``` {r}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(tidyverse)
+library(ggplot2)
+```
+
+### 1.2 Load data
+```{r}
+df_diabetes_before <- read_csv("../Data for CW/diabetes.csv",)
+glimpse(df_diabetes_before)
+```
+
+## 2. Task 2d: Descriptive analysis of each column showing the following statistical values mean, median, sd, variance. 
+### 2.1 Descriptive Statistics
+
+```{r}
+# Compute mean, median, sd, variance for each numeric column
+descriptives_before <- df_diabetes_before %>%
+  summarise(across(everything(), list(
+    mean    = ~ mean(.x, na.rm = TRUE),
+    median  = ~ median(.x, na.rm = TRUE),
+    sd      = ~ sd(.x, na.rm = TRUE),
+    variance= ~ var(.x, na.rm = TRUE)
+  ))) %>%
+  pivot_longer(everything(),
+               names_to = c("variable", "stat"),
+               names_sep = "_") %>%
+  pivot_wider(names_from = stat, values_from = value)
+
+descriptives_before
+```
+
+### 2.2. Histogram
+
+```{r, fig.height = 10, fig.width= 12}
+df_diabetes_before %>% select(-Outcome) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 30, fill = "purple", color = "white") +
+  facet_wrap(~ variable, scales = "free") +
+  labs(title = "Histogram of Variables (Before Cleaning)", x = "Value", y = "Count") +
+  theme_minimal() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text = element_text(size = 10)
+  )
+```
+
+## 3. Task 2e: Error Identification and Cleaning Strategy
+
+### 3.1. Identify Errors
+
+```{r}
+# Count zeros per column
+zero_counts <- map_df(df_diabetes_before, ~ sum(.x == 0, na.rm = TRUE)) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "zero_count")
+
+zero_counts
+
+```
+
+### 3.2. Cleaning the Data
+
+```{r}
+diabetes_clean$DiabetesPedigreeFunction <- ifelse(
+  diabetes_clean$DiabetesPedigreeFunction < 0.08 | diabetes_clean$DiabetesPedigreeFunction > 2.42,
+  descriptives_before["DiabetesPedigreeFunction", "median"],
+  diabetes_clean$DiabetesPedigreeFunction
+)
+
+diabetes_clean <- df_diabetes_before %>%
+  mutate(across(c(Glucose, BloodPressure, SkinThickness, Insulin, BMI),
+                ~ na_if(.x, 0))) %>%
+  mutate(across(c(Glucose, BloodPressure, SkinThickness, Insulin, BMI),
+                ~ replace_na(.x, median(.x, na.rm = TRUE))))
+
+
+# Verify no zeros remain
+map_df(diabetes_clean, ~ sum(.x == 0, na.rm = TRUE))
+```
+
+
+### 3.3. Descriptive Statistics (After Cleaning)
+```{r}
+# Recompute stats
+descriptives_after <- diabetes_clean %>%
+  summarise(across(everything(), list(
+    mean    = ~ mean(.x, na.rm = TRUE),
+    median  = ~ median(.x, na.rm = TRUE),
+    sd      = ~ sd(.x, na.rm = TRUE),
+    variance= ~ var(.x, na.rm = TRUE)
+  ))) %>%
+  pivot_longer(everything(),
+               names_to = c("variable", "stat"),
+               names_sep = "_") %>%
+  pivot_wider(names_from = stat, values_from = value)
+
+descriptives_after
+```
+
+### 3.4. Descriptive Statistics (After Cleaning)
+
+```{r, fig.height = 10, fig.width= 12}
+diabetes_clean %>%  select(-Outcome, -Pregnancies) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 30, fill = "darkgreen", color = "white") +
+  facet_wrap(~ variable, scales = "free") +
+  labs(title = "Histogram of Variables (After Cleaning)", x = "Value", y = "Count") +
+  theme_minimal()
+```
+
+
+

@@ -1,0 +1,481 @@
+---
+title: "TASK 1"
+author: "Phan Hoang Quoc Khanh"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+# TASK 1
+
+```{r}
+library(formattable)
+library(plotly)
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(skimr)
+library(corrplot)
+
+library(knitr)
+library(lubridate)
+library(GGally)
+
+```
+
+## 1. Load data
+
+```{r}
+
+df <- read.csv(
+  "../Data for CW/Web Analytic_Dataset.csv",
+  sep = ";", 
+  header = TRUE, 
+  stringsAsFactors = FALSE, 
+  check.names = FALSE
+)
+
+print(df)
+```
+
+## 1.1 Dataset dimension
+
+```{r}
+cat("The dimension of dataset:\n- Number of columns:", ncol(df), "\n- Number of rows: ", nrow((df)))
+```
+
+## 1.2 Dataset structure
+
+```{r}
+str(df) # Structure of dataset
+```
+
+# 1.3 Data cleaning:
+
+## 1.3.1 Missing value
+
+```{r}
+colSums(is.na(df))
+```
+
+## 1.3.2 duplicate value
+
+```{r}
+any(duplicated(df))
+```
+
+## 1.3.3 Incosistant data type
+
+#### 1.3.3.1 Conversion Rate
+
+The conversion rate type is character, make it hard to analysis as it can't be applied with math. So it will be converted into int However, there was some data that aren't calculate properly so it needed to be recalculate
+
+```{r}
+df_clean_task_one <- df %>%
+  mutate(
+    Revenue = as.numeric(gsub(",", "", Revenue)),
+    Sessions = as.numeric(gsub(",", "", Sessions)),
+    Users = as.numeric(gsub(",", "", Users)),
+    `New Users` = as.numeric(gsub(",", "", `New Users`)),
+    `Conversion Rate (%)` = gsub("<", "", `Conversion Rate (%)`),         # Remove < symbol
+    `Conversion Rate (%)` = as.numeric(gsub("%", "", `Conversion Rate (%)`)),
+    `Bounce Rate` = as.numeric(gsub("%", "", `Bounce Rate`)),
+    `Transactions` = as.numeric(gsub(",", "", `Transactions`))
+  )
+
+# Convert Year and Month to integers
+df_clean_task_one$Year <- as.integer(df$Year)
+df_clean_task_one$Month_of_the_year <- as.integer(df$`Month of the year`)
+
+# Create a year-month column for chronological ordering
+df_clean_task_one$year_month <- as.Date(paste(df$Year, df_clean_task_one$Month_of_the_year, "01", sep="-"), format="%Y-%m-%d")
+df_clean_task_one$year_month_char <- paste(df$Year, sprintf("%02d", df_clean_task_one$Month_of_the_year), sep="-")
+```
+
+```{r}
+str(df_clean_task_one)
+```
+
+## Task 1.A The top three traffic and the revenue of each year
+
+Getting the top 3 of each year by Revenue
+
+```{r}
+top3_session_revenue <- df_clean_task_one %>%
+  group_by(Year, `Source / Medium`) %>%
+  summarise(
+    Total_Sessions = sum(Sessions, na.rm = TRUE),
+    Total_Revenue = sum(Revenue, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(Year) %>%
+  slice_max(Total_Revenue, n = 3) %>%
+  ungroup()
+
+formattable(top3_session_revenue,
+            align = c("l", rep("r", ncol(top3_session_revenue) - 1)),
+            list(
+              `ColumnName` = formatter("span", 
+                                       style = ~ style(color = "grey", font.weight = "bold"))
+            ))
+```
+
+Bar chart
+
+```{r}
+# Plot
+top3_revenue <- top3_session_revenue %>%
+  select(Year, `Source / Medium`, Total_Revenue) %>%
+  arrange(desc(Total_Revenue))
+
+formattable(top3_revenue,
+            align = c("l", rep("r", ncol(top3_session_revenue) - 1)),
+            list(
+              `ColumnName` = formatter("span", 
+                                       style = ~ style(color = "grey", font.weight = "bold"))
+            ))
+
+ggplot(top3_revenue, aes(x = `Source / Medium`, y = Total_Revenue, fill = `Source / Medium`)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = scales::comma(Total_Revenue)), 
+            vjust = -0.5, size = 3.5) +
+  facet_wrap(~ Year) +
+  labs(
+    title = "Top 3 Traffic Sources per Year by Revenue",
+    x = "Source / Medium",
+    y = "Total Revenue"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 0, hjust = 1))
+
+
+```
+
+## Task 1.B: Comparative Analysis of Devices and Conversion Rates
+
+This document provides a comparative analysis of the devices used by customers or visitors to access the site and their conversion rates for each year and month, as required for Task 1b. Where "Source/Medium" is considered as "Devices" per the task specification. The analysis is presented in tables and charts using RStudio and R Markdown.
+
+### Table: Total Users and New Users by Device
+
+```{r device_summary_table}
+device_summary <- df_clean_task_one %>%
+  group_by(`Source / Medium`) %>%
+  summarise(Total_Users = sum(Users, na.rm=TRUE),
+            Total_New_Users = sum(`New Users`, na.rm=TRUE))
+
+formattable(device_summary,
+            align = c("l", rep("r", ncol(top3_session_revenue) - 1)),
+            list(
+              `ColumnName` = formatter("span", 
+                                       style = ~ style(color = "grey", font.weight = "bold")
+                                       )
+            ))
+
+```
+
+### Chart: Total Users and New Users by Device
+
+A bar chart visualizes the total users and new users for each device, with bars side by side for comparison.
+
+```{r device_summary_chart, fig.width=10, fig.height=6}
+device_summary_long <- device_summary %>%
+  pivot_longer(cols = c(Total_Users, Total_New_Users), 
+               names_to = "Type", 
+               values_to = "Count") %>%
+  arrange(desc(Count))
+
+
+formattable(device_summary_long,
+            align = c("l", rep("r", ncol(top3_session_revenue) - 1)),
+            list(
+              `ColumnName` = formatter("span", 
+                                       style = ~ style(color = "grey", font.weight = "bold")
+                                       )
+            ))
+
+ggplot(device_summary_long, aes(x = reorder(`Source / Medium`, -`Count`), y = Count, fill = Type)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 8)) +
+  labs(title = "Total Users and New Users by Device",
+       x = "Device (Source/Medium)",
+       y = "Count",
+       fill = "User Type") +
+  scale_fill_manual(values = c("Total_Users" = "#1f77b4", "Total_New_Users" = "#ff7f0e"))
+```
+
+## Analysis of Conversion Rates by Device, Year, and Month
+
+This section analyzes the conversion rates for each device across each year and month.
+
+### Table: Conversion Rate by Device and Year-Month
+
+We create a table with devices as rows and year-month combinations as columns, showing conversion rates.
+
+```{r conversion_table}
+conversion_table_long <- df_clean_task_one %>%
+  select(`Source / Medium`, year_month_char, `Conversion Rate (%)`)
+
+# convert NA entries in conversion table to 0
+conversion_table_long[is.na(conversion_table_long)] <- 0
+  
+# wide format
+conversion_table_wide <- conversion_table_long %>% pivot_wider(names_from = year_month_char, values_from = `Conversion Rate (%)`)
+conversion_table_wide[is.na(conversion_table_wide)] <- 0
+  
+print(conversion_table_long)
+print(conversion_table_wide)
+# knitr::kable(conversion_table, caption = "Conversion Rate (%) by Device and Year-Month", digits = 2)
+```
+
+### Bar Charts: Conversion Rate over time by devices for each month
+
+```{r conversion_chart, fig.width=10, fig.height=12}
+
+# Create bar charts for each year_month
+ggplot(conversion_table_long, aes(x = `Source / Medium`, y = `Conversion Rate (%)`, fill = `Source / Medium`, color = `Source / Medium`,)) +
+  geom_bar(stat = "identity", na.rm = TRUE) +  
+  facet_wrap(~ `year_month_char`, scales = "free", ncol = 3) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 8),  
+        legend.position = "none") + 
+  labs(title = "Conversion Rate by Devices for each month of the year",
+       x = "Devices",
+       y = "Conversion Rate (%)")
+
+
+```
+
+### Line charts:
+
+#### Preparation for line charts
+
+Conversion table in long format
+
+```{r}
+conversion_table_long <- conversion_table_long %>%
+  mutate(
+    date = ymd(paste0(year_month_char, "-01"))
+  )
+```
+
+Table of sources which have data in month of the year
+
+```{r}
+# Get month count for each source
+source_month_counts <- conversion_table_long %>%
+  filter(!is.na(`Conversion Rate (%)`)) %>%     # ignore NAs
+  count(`Source / Medium`, name="month_count") %>%
+  arrange(month_count)
+
+print(source_month_counts)
+```
+
+Filter out sources which missing conversion data
+
+```{r}
+# 3. Filter to “thick” sources
+good_sources <- source_month_counts %>%
+  filter(month_count >= 12) %>%
+  pull(`Source / Medium`)
+
+filtered_conversion_table_long <- conversion_table_long %>%
+  filter(`Source / Medium` %in% good_sources)
+
+
+
+```
+
+#### Present line charts
+
+```{r conversion_chart, fig.width=12, fig.height=10}
+
+  ggplot(filtered_conversion_table_long,
+         aes(x = date,
+             y = `Conversion Rate (%)`,
+             color = `Source / Medium`,   # color by source
+             group = `Source / Medium`    # group by source
+         )) +
+    geom_line(size = 1) +
+    geom_point(size = 1.5) +
+    scale_x_date(date_labels = "%Y-%m", date_breaks = "2 months") +
+    scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+    labs(
+      title = "Monthly Conversion Rate by devices",
+      x     = "Month",
+      y     = "Conversion Rate",
+      color = "Source / Medium"
+    ) +
+    theme_minimal() +
+    theme(
+      axis.text.x = element_text(angle = 0, hjust = 1),
+      legend.position = "bottom"
+    )
+
+
+```
+
+
+
+```{r conversion_chart, fig.width=12, fig.height=10}
+
+
+  ggplot(filtered_conversion_table_long,
+         aes(x = date,
+             y = `Conversion Rate (%)`,
+             color = `Source / Medium`,   # color by source
+             group = `Source / Medium`    # group by source
+         )) +
+    geom_line(size = 1) +
+    geom_point(size = 1.5) +
+    facet_wrap(~ `Source / Medium`, scales = "free_y") +
+    scale_x_date(date_labels = "%Y-%m", date_breaks = "2 months") +
+    scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+    labs(
+      title = "Monthly Conversion Rate by devices (individually)",
+      x     = "Month",
+      y     = "Conversion Rate",
+      color = "Source / Medium"
+    ) +
+    theme_minimal() +
+    theme(
+      axis.text.x = element_text(angle = 90, hjust = 1),
+      legend.position = "bottom"
+    )
+
+
+```
+
+```{r conversion_chart, fig.width=12, fig.height=10}
+
+
+  conversion_table_wide$Total_Conversion <- rowSums(conversion_table_wide[ , -1], na.rm = FALSE)
+
+  top5_conversion_table_wide <- conversion_table_wide %>%
+  arrange(desc(Total_Conversion)) %>%
+  slice(1:5)
+
+  
+  top5_conversion_table_long <- top5_conversion_table_wide %>%
+    select(-Total_Conversion) %>%
+    pivot_longer(
+      cols = -`Source / Medium`,
+      names_to = "Month",
+      values_to = "Conversion Rate (%)"
+    )
+  
+  top5_conversion_table_long <- top5_conversion_table_long[apply(top5_conversion_table_long != 0, 1, all), ]
+
+  ggplot(top5_conversion_table_long, aes(x = Month, y = `Conversion Rate (%)`, color = `Source / Medium`, group = `Source / Medium`)) +
+  geom_line(size = 1.2) +
+  geom_point() +
+  labs(
+    title = "Top 5 Sources with Highest Total Conversion Rates",
+    x = "Month",
+    y = "Conversion Rate",
+    color = "Source"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+  
+
+```
+
+## Conclusion
+
+The analysis reveals variations in user engagement and conversion rates across different devices (Source/Medium categories). The bar chart highlights devices with the highest user bases, while the faceted line chart shows how conversion rates fluctuate monthly, aiding in identifying trends or anomalies specific to each device.
+
+## Task 1.C Produce an analysis to show the relationship between Bounce rate, Conversion, Transaction, and Revenue. Comments on your findings in terms of how each of the three relates to each other
+
+```{r}
+df_relationship <- df_clean_task_one %>%
+  select(`Bounce Rate`, `Conversion Rate (%)`, Revenue, Transactions)
+
+cor_matrix <- round(cor(df_relationship, use = "complete.obs"), 2)
+
+cor_df <- as.data.frame(cor_matrix) %>%
+  mutate(Var1 = rownames(.)) %>%
+  pivot_longer(cols = -Var1, names_to = "Var2", values_to = "Correlation")
+
+cor_matrix
+cor_df
+```
+
+```{r}
+ggplot(cor_df, aes(x = Var1, y = Var2, fill = Correlation)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Correlation), color = "black", size = 4) +
+  scale_fill_gradient2(low = "red", mid = "yellow", high = "green",
+                       midpoint = 0, limit = c(-1, 1), space = "Lab",
+                       name = "Correlation") +
+  labs(title = "Heatmap: Bounce Rate, Conversion Rate, Revenue and Transactions",
+       x = "", y = "") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+
+
+```
+
+##### Transaction vs Revenue
+
+**Comment** WE can clearly see that the relationship between Transactions and revenue is a positive correlation relationship. As the more transactions were made, the more revenue it provide
+
+```{r}
+ggplot(df_clean_task_one, aes(x = Transactions, y = Revenue)) +
+  geom_point(alpha = 0.6, color = "red") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  labs(title = "Transaction vs Revenue",
+       x = "Transaction", y = "Revenue") +
+  theme_minimal()
+```
+
+##### Conversion rate vs Revenue & Transaction This is the positive correlation relaionship, where the more user do what the website wanted, following the website flow will lead to it's business purpose, which increase the transaction and revenue
+
+```{r}
+ggplot(df_clean_task_one, aes(x = `Conversion Rate (%)`, y = Revenue)) +
+  geom_point(alpha = 0.6, color = "red") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  labs(title = "Conversion Rate (%) vs Revenue",
+       x = "Conversion Rate (%)", y = "Revenue") +
+  theme_minimal()
+
+ggplot(df_clean_task_one, aes(x = `Conversion Rate (%)`, y = Transactions)) +
+  geom_point(alpha = 0.6, color = "red") +
+  geom_smooth(method = "lm", se = FALSE, color = "blue") +
+  labs(title = "Conversion Rate (%) vs Transactions",
+       x = "Conversion Rate (%)", y = "Transactions") +
+  theme_minimal()
+```
+
+### Bounce Rate vs Conversion Rate
+
+```{r}
+ggplot(df_clean_task_one, aes(x = `Bounce Rate`, y = `Conversion Rate (%)`)) +
+  geom_point(alpha = 0.6, color = "orange") +
+  geom_smooth(method = "lm", se = FALSE, color = "purple") +
+  labs(title = "Bounce Rate vs Conversion Rate",
+       x = "Bounce Rate (%)", y = "Conversion Rate (%)") +
+  theme_minimal()
+```
+
+### Bounce Rate vs Transactions
+
+```{r}
+ggplot(df_clean_task_one, aes(x = `Bounce Rate`, y = Transactions)) +
+  geom_point(alpha = 0.6, color = "orange") +
+  geom_smooth(method = "lm", se = FALSE, color = "purple") +
+  labs(title = "Bounce Rate vs Transactions",
+       x = "Bounce Rate (%)", y = "Transactions") +
+  theme_minimal()
+```
+
+### Bounce Rate vs Revenue
+
+```{r}
+ggplot(df_clean_task_one, aes(x = `Bounce Rate`, y = Revenue)) +
+  geom_point(alpha = 0.6, color = "orange") +
+  geom_smooth(method = "lm", se = FALSE, color = "purple") +
+  labs(title = "Bounce Rate vs Revenue",
+       x = "Bounce Rate (%)", y = "Revenue") +
+  theme_minimal()
+```
